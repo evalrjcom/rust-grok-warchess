@@ -274,7 +274,7 @@ fn main() {
 
     let mut strat_btns = Vec::new();
     for (i, (name, _, _)) in STRATEGIES.iter().enumerate() {
-        let mut b = Button::new(6 + (i as i32) * 115, 42, 110, 16, name);
+        let mut b = Button::new(6 + (i as i32) * 115, 42, 110, 16, *name);
         b.set_label_size(8);
         strat_btns.push(b);
     }
@@ -283,7 +283,7 @@ fn main() {
     for (i, (name, _, _)) in TRAPS.iter().enumerate() {
         let row = i / 4;
         let col = i % 4;
-        let mut b = Button::new(6 + (col as i32) * 170, 62 + (row as i32) * 18, 162, 16, name);
+        let mut b = Button::new(6 + (col as i32) * 170, 62 + (row as i32) * 18, 162, 16, *name);
         b.set_label_size(8);
         trap_btns.push(b);
     }
@@ -326,13 +326,12 @@ fn main() {
                 let mut s = state_click.borrow_mut();
                 if let Some(sel) = s.selected {
                     if s.legal_moves.contains(&sq) {
-                        if let Some(mv) = ChessMove::new(sel, sq, None) {
-                            let cap = s.board.piece_on(sq).is_some();
-                            s.attack = Some(AttackAnim { from: sel, to: sq, start: Instant::now(), is_capture: cap });
-                            s.board = s.board.make_move_new(mv);
-                            update_status(&mut s);
-                            status_c.set_label(&s.status_text);
-                        }
+                        let mv = ChessMove::new(sel, sq, None);
+                        let cap = s.board.piece_on(sq).is_some();
+                        s.attack = Some(AttackAnim { from: sel, to: sq, start: Instant::now(), is_capture: cap });
+                        s.board = s.board.make_move_new(mv);
+                        update_status(&mut s);
+                        status_c.set_label(&s.status_text);
                         s.selected = None; s.legal_moves.clear();
                     } else if s.board.piece_on(sq).is_some() && s.board.color_on(sq) == Some(s.board.side_to_move()) {
                         s.selected = Some(sq);
