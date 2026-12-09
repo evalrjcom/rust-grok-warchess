@@ -1,34 +1,24 @@
 # rust-grok-warchess
 
-3D War Chess in Rust + FLTK that teaches correct moves and classic strategies.
+3D War Chess trainer in Rust + FLTK.
 
-## Themes (procedural models)
-- **Military**: Tanks with tracks, hull, turret, barrel
-- **Robots**: Mechs with torso, head, arms, legs
+## Features
+- Procedural tanks (Military) and mechs (Robots)
+- Theme-aware attack animations (missile / energy beam)
+- Legal moves only + status (turn/checkmate/stalemate)
+- **Strategy teaching mode**: load classic openings and step through them with **Next Move**
+  - Italian Game, Sicilian, Queen's Gambit, King's Indian, French, Ruy Lopez, Caro-Kann
+  - Each shows a one-line grandmaster idea
 
-## Attack Animations
-On capture (or any move): theme-aware projectile
-- Military: orange missile trail + explosion burst
-- Robots: blue energy beam + burst
+## Controls
+- Strategy buttons → load opening
+- **Next Move** → play the next move in the teaching line (with animation)
+- **Reset** → start position
+- Click pieces normally to play free games
 
-## Strategy Teaching
-Five classic openings embedded with one-line grandmaster-style tips:
-- Italian Game
-- Sicilian Defense
-- Queen's Gambit
-- King's Indian
-- French Defense
+## Free data for more strategies
+Lichess open database (CC0): https://database.lichess.org
 
-Click a strategy button to load the opening position and read the idea.
-
-## Free Chess Databases (for future expansion)
-- **Lichess open database** (CC0): https://database.lichess.org — every rated game, perfect for training data
-- TWIC (The Week in Chess): weekly high-quality OTB games
-- LumbrasGigaBase: cleaned master games (CC BY-NC for personal use)
-
-## Build
 ```bash
 cargo run --release
 ```
-
-See Releases for single-file Windows/Linux binaries.
