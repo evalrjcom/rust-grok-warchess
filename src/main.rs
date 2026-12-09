@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-const WIDTH: i32 = 1320;
-const HEIGHT: i32 = 920;
+const WIDTH: i32 = 1380;
+const HEIGHT: i32 = 940;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Theme {
@@ -35,20 +35,24 @@ struct GameState {
 }
 
 const STRATEGIES: &[(&str, &str, &str)] = &[
-    ("Italian Game", "e2e4 e7e5 g1f3 b8c6 f1c4", "Classic open game. Develop quickly, control center, prepare castling."),
-    ("Sicilian Defense", "e2e4 c7c5", "Asymmetric counterattack. Black fights for the c-file and queenside play."),
-    ("Queen's Gambit", "d2d4 d7d5 c2c4", "Fight for the center. White offers a pawn to gain space and open lines."),
-    ("King's Indian", "d2d4 g8f6 c2c4 g7g6", "Hypermodern. Black allows a broad center then attacks it with f5 or c5."),
-    ("French Defense", "e2e4 e7e6", "Solid chain. Black challenges the center later with c5 or f6."),
-    ("Ruy Lopez", "e2e4 e7e5 g1f3 b8c6 f1b5", "Pressure on the knight. Prepares long-term queenside pressure."),
-    ("Caro-Kann", "e2e4 c7c6", "Solid, reliable defense. Prepares d5 without weakening the light squares."),
+    ("Italian Game", "e2e4 e7e5 g1f3 b8c6 f1c4", "GM tip: Rapid development + Bc4 targets f7. Castle early and use the open center."),
+    ("Sicilian Defense", "e2e4 c7c5", "GM tip: Asymmetric. Black accepts a half-open c-file for queenside counterplay against White's center."),
+    ("Queen's Gambit", "d2d4 d7d5 c2c4", "GM tip: Fight for the center. The gambit pawn creates tension; accept or decline based on your style."),
+    ("King's Indian", "d2d4 g8f6 c2c4 g7g6", "GM tip: Hypermodern. Let White build a center, then undermine with ...e5 or ...c5."),
+    ("French Defense", "e2e4 e7e6", "GM tip: Solid pawn chain. Challenge d4 later with ...c5. Watch the light-squared bishop."),
+    ("Ruy Lopez", "e2e4 e7e5 g1f3 b8c6 f1b5", "GM tip: Long-term pressure on the e5 pawn and queenside. Prepare d4 at the right moment."),
+    ("Caro-Kann", "e2e4 c7c6", "GM tip: Reliable and solid. Prepares ...d5 without exposing the king or weakening light squares."),
 ];
 
 const TRAPS: &[(&str, &str, &str)] = &[
-    ("Scholar's Mate", "e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7", "Classic 4-move mate. Queen + bishop on f7. Defend f7 early!"),
-    ("Fried Liver", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7", "Knight sac on f7 drags king out. Don't recapture with the knight."),
-    ("Legal's Mate", "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 g7g6 f3e5 g4d1 c4f7 e8e7 c3d5", "Pin is relative. Knight jumps and mates."),
-    ("Blackburne Shilling", "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4 f3e5 d8g5 e5f7 g5g2 h1f1 g2e4 f1e1 d4f3", "Greedy pawn grab leads to smothered mate."),
+    ("Scholar's Mate", "e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7", "GM tip: The classic f7 assault. Never ignore the queen+bishop battery on f7. Develop with tempo or cover the weak square."),
+    ("Fried Liver", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7", "GM tip: Nxf7 sac pulls the king into the open. Prefer ...d5 then ...Na5 or ...Nxd5 carefully; don't greedily recapture."),
+    ("Legal's Mate", "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 g7g6 f3e5 g4d1 c4f7 e8e7 c3d5", "GM tip: A relative pin is not absolute. The knight can jump when the queen is unprotected. Always calculate the pin fully."),
+    ("Blackburne Shilling", "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4 f3e5 d8g5 e5f7 g5g2 h1f1 g2e4 f1e1 d4f3", "GM tip: Greedy Nxe5 loses. Black's Qg5 and Nd4 create a smothered mate net. Decline the pawn and develop."),
+    ("Elephant Trap", "d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8b4 e2e3 d8a5 g5f6 b4c3 f6e7 c3b2 e7d8 b2a1", "GM tip: In the QGD, ...Bb4+ and ...Qa5 can trap the bishop if White is careless with the pin."),
+    ("Lasker Trap", "d2d4 d7d5 c2c4 e7e5 d4e5 d5c4 b1c3 f8b4 e2e3 b8c6 a2a3 b4c3 b2c3 c6e5", "GM tip: Albin Counter-Gambit trap. White's natural development loses a piece to the queen check and knight fork."),
+    ("Damiano Trap", "e2e4 e7e5 g1f3 f7f6 f3e5 d8e7 e5f7 e7e4 f7d6 e4e2 d6c8 e2d1 c8e7 d1e1", "GM tip: 2...f6 is a common beginner error. It weakens the king and allows a knight fork that wins material."),
+    ("Stafford Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 f6c6 e5c6 d7c6", "GM tip: Black sacs a pawn for rapid development and open lines. White must return material carefully or face a fierce attack."),
 ];
 
 fn square_to_coords(sq: Square) -> (f32, f32) {
@@ -248,43 +252,43 @@ fn load_uci_moves(text: &str) -> Vec<String> {
 
 fn main() {
     let app = app::App::default();
-    let mut wind = Window::new(20, 10, WIDTH, HEIGHT, "Grok War Chess 3D");
+    let mut wind = Window::new(10, 5, WIDTH, HEIGHT, "Grok War Chess 3D");
 
-    let mut status = Frame::new(160, 4, 500, 20, "White to move");
+    let mut status = Frame::new(160, 2, 520, 18, "White to move");
     status.set_label_size(12); status.set_label_color(Color::White);
 
-    let mut tip = Frame::new(160, 24, 950, 18, "Strategies | Traps | Load UCI moves. Use Next Move to step.");
+    let mut tip = Frame::new(160, 20, 1100, 16, "Strategies | Traps (GM tips) | Load Moves. Next Move to step.");
     tip.set_label_size(11); tip.set_label_color(Color::Yellow);
 
-    let mut theme_btn = Button::new(8, 2, 140, 20, "Theme: Military");
+    let mut theme_btn = Button::new(6, 1, 140, 18, "Theme: Military");
     theme_btn.set_label_size(10);
 
-    let mut next_btn = Button::new(8, 24, 90, 20, "Next Move");
+    let mut next_btn = Button::new(6, 20, 85, 18, "Next Move");
     next_btn.set_label_size(10);
 
-    let mut reset_btn = Button::new(102, 24, 70, 20, "Reset");
+    let mut reset_btn = Button::new(95, 20, 65, 18, "Reset");
     reset_btn.set_label_size(10);
 
-    let mut load_btn = Button::new(176, 24, 100, 20, "Load Moves");
+    let mut load_btn = Button::new(164, 20, 95, 18, "Load Moves");
     load_btn.set_label_size(10);
 
-    // Strategy buttons
     let mut strat_btns = Vec::new();
     for (i, (name, _, _)) in STRATEGIES.iter().enumerate() {
-        let mut b = Button::new(8 + (i as i32) * 118, 48, 112, 18, name);
+        let mut b = Button::new(6 + (i as i32) * 115, 42, 110, 16, name);
         b.set_label_size(8);
         strat_btns.push(b);
     }
 
-    // Trap buttons
     let mut trap_btns = Vec::new();
     for (i, (name, _, _)) in TRAPS.iter().enumerate() {
-        let mut b = Button::new(8 + (i as i32) * 160, 70, 152, 18, name);
+        let row = i / 4;
+        let col = i % 4;
+        let mut b = Button::new(6 + (col as i32) * 170, 62 + (row as i32) * 18, 162, 16, name);
         b.set_label_size(8);
         trap_btns.push(b);
     }
 
-    let mut gl_wind = GlWindow::new(8, 94, WIDTH - 16, HEIGHT - 102, "");
+    let mut gl_wind = GlWindow::new(6, 100, WIDTH - 12, HEIGHT - 106, "");
     gl_wind.set_mode(Mode::Opengl3);
 
     let state = Rc::new(RefCell::new(GameState {
@@ -366,7 +370,7 @@ fn main() {
                     from: mv.get_source(),
                     to: mv.get_dest(),
                     start: Instant::now(),
-                    is_capture: false, // re-check after move if needed
+                    is_capture: false,
                 });
                 s.teaching_index += 1;
                 update_status(&mut s);
@@ -395,16 +399,15 @@ fn main() {
         gl_reset.redraw();
     });
 
-    // Load Moves button — paste UCI moves
     let state_load = state.clone();
     let mut tip_load = tip.clone();
     let mut status_load = status.clone();
     let mut gl_load = gl_wind.clone();
     load_btn.set_callback(move |_| {
-        let mut input = Input::new(200, 200, 400, 30, "Paste UCI moves (e.g. e2e4 e7e5):");
+        let mut input = Input::new(200, 200, 420, 28, "Paste UCI moves:");
         input.set_value("e2e4 e7e5 g1f3 b8c6");
-        let mut ok = Button::new(320, 240, 80, 25, "Load");
-        let mut win = Window::new(250, 180, 500, 100, "Load Moves");
+        let mut ok = Button::new(340, 240, 70, 24, "Load");
+        let mut win = Window::new(280, 170, 500, 90, "Load Moves");
         win.add(&input);
         win.add(&ok);
         win.end();
@@ -424,7 +427,7 @@ fn main() {
             s.selected = None;
             s.legal_moves.clear();
             s.attack = None;
-            s.tip_text = "Custom moves loaded".into();
+            s.tip_text = "Custom line loaded".into();
             update_status(&mut s);
             status_l.set_label(&s.status_text);
             tip_l.set_label(&format!("Loaded {} moves. Press Next Move.", s.teaching_moves.len()));
@@ -432,7 +435,6 @@ fn main() {
         });
     });
 
-    // Strategy buttons
     for (i, btn) in strat_btns.iter_mut().enumerate() {
         let state_s = state.clone();
         let mut tip_s = tip.clone();
@@ -452,12 +454,11 @@ fn main() {
             s.tip_text = tip.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
-            tip_s.set_label(&format!("{} — {} (Next Move)", name, tip));
+            tip_s.set_label(&format!("{} — {}", name, tip));
             gl_s.redraw();
         });
     }
 
-    // Trap buttons
     for (i, btn) in trap_btns.iter_mut().enumerate() {
         let state_s = state.clone();
         let mut tip_s = tip.clone();
@@ -477,7 +478,7 @@ fn main() {
             s.tip_text = tip.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
-            tip_s.set_label(&format!("TRAP: {} — {} (Next Move)", name, tip));
+            tip_s.set_label(&format!("TRAP: {} — {}", name, tip));
             gl_s.redraw();
         });
     }

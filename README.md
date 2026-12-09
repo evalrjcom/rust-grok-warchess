@@ -1,25 +1,26 @@
 # rust-grok-warchess
 
-3D War Chess trainer — legal moves, theme animations, strategy + trap study.
+3D War Chess trainer with grandmaster-style tips.
 
-## Study Traps (new)
+## Study Traps (expanded)
 - Scholar's Mate
-- Fried Liver Attack
+- Fried Liver
 - Legal's Mate
-- Blackburne Shilling Trap
+- Blackburne Shilling
+- Elephant Trap (QGD)
+- Lasker Trap (Albin)
+- Damiano Trap
+- Stafford Gambit
 
-Each loads the line and shows a tip. Step with **Next Move**.
+Each includes a short GM tip explaining the idea and how to avoid or exploit it.
 
-## PGN / Move Loader
-- **Load Moves** button → paste UCI moves (e.g. `e2e4 e7e5 g1f3`)
-- Works with any space-separated UCI list
-- Convert full PGN to UCI externally if needed (or paste the move text)
+## Strategies
+All openings now carry clearer grandmaster teaching notes.
 
-## Other Features
-- Military tanks / Robot mechs
-- Attack animations (missile / energy)
-- Strategy openings with tips
-- Next Move / Reset
+## Other
+- Theme animations (missile / energy beam)
+- Next Move / Reset / Load Moves (paste UCI)
+- Legal-move enforcement
 
 ```bash
 cargo run --release
