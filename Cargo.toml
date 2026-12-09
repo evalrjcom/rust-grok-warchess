@@ -10,3 +10,10 @@ fltk = { version = "1.4", features = ["enable-glwindow", "fltk-bundled"] }
 chess = "3.2"
 gl = "0.14"
 glow = "0.13"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
