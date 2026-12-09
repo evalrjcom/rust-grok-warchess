@@ -1,0 +1,15 @@
+[package]
+name = "rust-grok-warchess"
+version = "0.1.0"
+edition = "2021"
+description = "3D War Chess in Rust + FLTK teaching correct moves as a grandmaster"
+authors = ["evalrjcom"]
+
+[dependencies]
+fltk = { version = "1.4", features = ["enable-glwindow"] }
+chess = "3.2"  # for rules and move validation
+gl = "0.14"    # OpenGL bindings
+glow = "0.13"  # safer OpenGL (optional)
+
+[features]
+default = ["enable-glwindow"]
