@@ -6,7 +6,7 @@ description = "3D War Chess in Rust + FLTK teaching correct moves as a grandmast
 authors = ["evalrjcom"]
 
 [dependencies]
-fltk = { version = "1.5", features = ["enable-glwindow", "fltk-bundled"] }
+fltk = { version = "1.5", features = ["fltk-bundled"] }
 chess = "3.2"
 
 [profile.release]

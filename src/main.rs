@@ -1,6 +1,6 @@
 use chess::{Board, BoardStatus, ChessMove, Color as ChessColor, MoveGen, Piece, Square};
 use fltk::{
-    app, button::Button, draw, enums::*, frame::Frame, input::Input, prelude::*, window::{GlWindow, Window},
+    app, button::Button, draw, enums::*, frame::Frame, input::Input, prelude::*, window::Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -100,7 +100,7 @@ fn update_status(state: &mut GameState) {
     };
 }
 
-fn draw_board_and_pieces(state: &GameState, w: &GlWindow) {
+fn draw_board_and_pieces(state: &GameState, w: &Window) {
     let ww = w.w();
     let wh = w.h();
     let margin = 20;
@@ -201,8 +201,7 @@ fn main() {
         trap_btns.push(b);
     }
 
-    let mut gl_wind = GlWindow::new(6, 100, WIDTH - 12, HEIGHT - 106, "");
-    gl_wind.set_mode(Mode::Opengl3);
+    let mut gl_wind = Window::new(6, 100, WIDTH - 12, HEIGHT - 106, "");
 
     let state = Rc::new(RefCell::new(GameState {
         board: Board::default(),
