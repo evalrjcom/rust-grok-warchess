@@ -1,10 +1,13 @@
-use chess::{Board, BoardStatus, ChessMove, Color, MoveGen, Piece, Square};
+use chess::{Board, BoardStatus, ChessMove, Color as ChessColor, MoveGen, Piece, Square};
 use fltk::{
     app, button::Button, dialog, enums::*, frame::Frame, input::Input, prelude::*, window::{GlWindow, Window},
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[macro_use]
+extern crate gl;
 
 const WIDTH: i32 = 1380;
 const HEIGHT: i32 = 940;
@@ -82,12 +85,12 @@ fn screen_to_board(mx: i32, my: i32, win_w: i32, win_h: i32) -> Option<Square> {
     coords_to_square(x, y)
 }
 
-fn piece_color(theme: Theme, color: Color) -> (f32, f32, f32) {
+fn piece_color(theme: Theme, color: ChessColor) -> (f32, f32, f32) {
     match (theme, color) {
-        (Theme::Military, Color::White) => (0.55, 0.62, 0.42),
-        (Theme::Military, Color::Black) => (0.32, 0.35, 0.25),
-        (Theme::Robots, Color::White) => (0.72, 0.78, 0.88),
-        (Theme::Robots, Color::Black) => (0.38, 0.22, 0.52),
+        (Theme::Military, ChessColor::White) => (0.55, 0.62, 0.42),
+        (Theme::Military, ChessColor::Black) => (0.32, 0.35, 0.25),
+        (Theme::Robots, ChessColor::White) => (0.72, 0.78, 0.88),
+        (Theme::Robots, ChessColor::Black) => (0.38, 0.22, 0.52),
     }
 }
 
@@ -105,7 +108,7 @@ unsafe fn draw_cube(sx: f32, sy: f32, sz: f32) {
     gl::PopMatrix();
 }
 
-unsafe fn draw_piece(piece: Piece, theme: Theme, color: Color) {
+unsafe fn draw_piece(piece: Piece, theme: Theme, color: ChessColor) {
     let (r, g, b) = piece_color(theme, color);
     gl::Color3f(r, g, b);
     match theme {
@@ -164,10 +167,10 @@ unsafe fn draw_attack_beam(from: Square, to: Square, progress: f32, theme: Theme
 }
 
 fn update_status(state: &mut GameState) {
-    let turn = if state.board.side_to_move() == Color::White { "White" } else { "Black" };
+    let turn = if state.board.side_to_move() == ChessColor::White { "White" } else { "Black" };
     state.status_text = match state.board.status() {
         BoardStatus::Ongoing => format!("{} to move", turn),
-        BoardStatus::Checkmate => format!("Checkmate — {} wins", if state.board.side_to_move() == Color::White { "Black" } else { "White" }),
+        BoardStatus::Checkmate => format!("Checkmate — {} wins", if state.board.side_to_move() == ChessColor::White { "Black" } else { "White" }),
         BoardStatus::Stalemate => "Stalemate".to_string(),
     };
 }
@@ -222,7 +225,7 @@ fn draw_board_and_pieces(state: &GameState) {
             for file in 0..8 {
                 let sq = Square::make_square(chess::Rank::from_index(rank), chess::File::from_index(file));
                 if let Some(piece) = state.board.piece_on(sq) {
-                    let color = state.board.color_on(sq).unwrap_or(Color::White);
+                    let color = state.board.color_on(sq).unwrap_or(ChessColor::White);
                     let (x, y) = square_to_coords(sq);
                     gl::PushMatrix(); gl::Translatef(x, y, 0.0);
                     draw_piece(piece, state.theme, color);
