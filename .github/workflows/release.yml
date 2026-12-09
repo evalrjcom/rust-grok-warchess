@@ -33,16 +33,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install Linux deps (system FLTK + OpenGL)
+      - name: Install Linux runtime deps (for bundled FLTK)
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            cmake pkg-config \
-            libfltk1.3-dev \
             libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev \
             libxrender-dev libxfixes-dev libpango1.0-dev \
-            libgl1-mesa-dev libglu1-mesa-dev libglvnd-dev \
+            libgl1-mesa-dev libglu1-mesa-dev \
             curl tar
 
       - name: Build release
@@ -83,9 +81,9 @@ jobs:
           files: artifacts/**/*
           generate_release_notes: true
           body: |
-            Binaries built with FLTK.
+            Binaries built with FLTK (bundled).
             
-            - Linux: links against system libX11/libGL (present on most desktops)
+            - Linux: links against system X11/GL (present on most desktops)
             - Windows: standalone .exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
