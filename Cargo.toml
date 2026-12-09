@@ -7,9 +7,9 @@ authors = ["evalrjcom"]
 
 [dependencies]
 fltk = { version = "1.4", features = ["enable-glwindow"] }
-chess = "3.2"  # for rules and move validation
-gl = "0.14"    # OpenGL bindings
-glow = "0.13"  # safer OpenGL (optional)
+chess = "3.2"
+gl = "0.14"
+glow = "0.13"
 
 [features]
 default = ["enable-glwindow"]
