@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const WIDTH: i32 = 1280;
-const HEIGHT: i32 = 820;
+const HEIGHT: i32 = 860;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Theme {
@@ -15,14 +15,31 @@ enum Theme {
     Robots,
 }
 
+struct AttackAnim {
+    from: Square,
+    to: Square,
+    start: Instant,
+    is_capture: bool,
+}
+
 struct GameState {
     board: Board,
     theme: Theme,
     selected: Option<Square>,
     legal_moves: Vec<Square>,
-    last_capture_time: Option<Instant>,
+    attack: Option<AttackAnim>,
     status_text: String,
+    tip_text: String,
 }
+
+// Curated classic strategy examples (short PGN-style move lists for teaching)
+const STRATEGIES: &[(&str, &str, &str)] = &[
+    ("Italian Game", "e2e4 e7e5 g1f3 b8c6 f1c4", "Classic open game. Develop quickly, control center, prepare castling."),
+    ("Sicilian Defense", "e2e4 c7c5", "Asymmetric counterattack. Black fights for the c-file and queenside play."),
+    ("Queen's Gambit", "d2d4 d7d5 c2c4", "Fight for the center. White offers a pawn to gain space and open lines."),
+    ("King's Indian", "d2d4 g8f6 c2c4 g7g6", "Hypermodern. Black allows a broad center then attacks it with f5 or c5."),
+    ("French Defense", "e2e4 e7e6", "Solid chain. Black challenges the center later with c5 or f6."),
+];
 
 fn square_to_coords(sq: Square) -> (f32, f32) {
     let file = sq.get_file().to_index() as f32;
@@ -43,12 +60,9 @@ fn coords_to_square(x: f32, y: f32) -> Option<Square> {
     }
 }
 
-// Approximate screen-to-board mapping for the current camera
 fn screen_to_board(mx: i32, my: i32, win_w: i32, win_h: i32) -> Option<Square> {
-    // Normalize mouse to roughly the ortho space used in draw
     let nx = (mx as f32 / win_w as f32) * 10.0 - 5.0;
     let ny = ((win_h - my) as f32 / win_h as f32) * 8.0 - 4.0;
-    // Rough inverse of the 25° X / -30° Y rotation (good enough for play)
     let x = nx * 0.85 - ny * 0.25;
     let y = ny * 0.9 + nx * 0.15;
     coords_to_square(x, y)
@@ -67,133 +81,93 @@ unsafe fn draw_cube(sx: f32, sy: f32, sz: f32) {
     gl::PushMatrix();
     gl::Scalef(sx, sy, sz);
     gl::Begin(gl::QUADS);
-    // Front
-    gl::Vertex3f(-0.5, -0.5, 0.5);
-    gl::Vertex3f(0.5, -0.5, 0.5);
-    gl::Vertex3f(0.5, 0.5, 0.5);
-    gl::Vertex3f(-0.5, 0.5, 0.5);
-    // Back
-    gl::Vertex3f(-0.5, -0.5, -0.5);
-    gl::Vertex3f(-0.5, 0.5, -0.5);
-    gl::Vertex3f(0.5, 0.5, -0.5);
-    gl::Vertex3f(0.5, -0.5, -0.5);
-    // Top
-    gl::Vertex3f(-0.5, 0.5, -0.5);
-    gl::Vertex3f(-0.5, 0.5, 0.5);
-    gl::Vertex3f(0.5, 0.5, 0.5);
-    gl::Vertex3f(0.5, 0.5, -0.5);
-    // Bottom
-    gl::Vertex3f(-0.5, -0.5, -0.5);
-    gl::Vertex3f(0.5, -0.5, -0.5);
-    gl::Vertex3f(0.5, -0.5, 0.5);
-    gl::Vertex3f(-0.5, -0.5, 0.5);
-    // Right
-    gl::Vertex3f(0.5, -0.5, -0.5);
-    gl::Vertex3f(0.5, 0.5, -0.5);
-    gl::Vertex3f(0.5, 0.5, 0.5);
-    gl::Vertex3f(0.5, -0.5, 0.5);
-    // Left
-    gl::Vertex3f(-0.5, -0.5, -0.5);
-    gl::Vertex3f(-0.5, -0.5, 0.5);
-    gl::Vertex3f(-0.5, 0.5, 0.5);
-    gl::Vertex3f(-0.5, 0.5, -0.5);
+    gl::Vertex3f(-0.5, -0.5, 0.5); gl::Vertex3f(0.5, -0.5, 0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(-0.5, 0.5, 0.5);
+    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(-0.5, 0.5, -0.5); gl::Vertex3f(0.5, 0.5, -0.5); gl::Vertex3f(0.5, -0.5, -0.5);
+    gl::Vertex3f(-0.5, 0.5, -0.5); gl::Vertex3f(-0.5, 0.5, 0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(0.5, 0.5, -0.5);
+    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(0.5, -0.5, -0.5); gl::Vertex3f(0.5, -0.5, 0.5); gl::Vertex3f(-0.5, -0.5, 0.5);
+    gl::Vertex3f(0.5, -0.5, -0.5); gl::Vertex3f(0.5, 0.5, -0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(0.5, -0.5, 0.5);
+    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(-0.5, -0.5, 0.5); gl::Vertex3f(-0.5, 0.5, 0.5); gl::Vertex3f(-0.5, 0.5, -0.5);
     gl::End();
     gl::PopMatrix();
 }
 
-// Simple procedural models — tanks for Military, mechs for Robots
-unsafe fn draw_piece(piece: Piece, theme: Theme, color: Color, flash: bool) {
-    let (mut r, mut g, mut b) = piece_color(theme, color);
-    if flash {
-        r = (r + 0.4).min(1.0);
-        g = (g + 0.3).min(1.0);
-        b = (b + 0.1).min(1.0);
-    }
+unsafe fn draw_piece(piece: Piece, theme: Theme, color: Color) {
+    let (r, g, b) = piece_color(theme, color);
     gl::Color3f(r, g, b);
 
     match theme {
         Theme::Military => {
-            // Tank base
-            gl::PushMatrix();
-            gl::Translatef(0.0, 0.0, 0.12);
-            draw_cube(0.55, 0.7, 0.22);
-            gl::PopMatrix();
-            // Tracks
-            gl::PushMatrix();
-            gl::Translatef(-0.28, 0.0, 0.08);
-            draw_cube(0.12, 0.75, 0.16);
-            gl::PopMatrix();
-            gl::PushMatrix();
-            gl::Translatef(0.28, 0.0, 0.08);
-            draw_cube(0.12, 0.75, 0.16);
-            gl::PopMatrix();
-            // Turret
+            gl::PushMatrix(); gl::Translatef(0.0, 0.0, 0.12); draw_cube(0.55, 0.7, 0.22); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(-0.28, 0.0, 0.08); draw_cube(0.12, 0.75, 0.16); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(0.28, 0.0, 0.08); draw_cube(0.12, 0.75, 0.16); gl::PopMatrix();
             let turret_h = match piece {
-                Piece::Pawn => 0.18,
-                Piece::Knight | Piece::Bishop => 0.28,
-                Piece::Rook => 0.32,
-                Piece::Queen => 0.38,
-                Piece::King => 0.45,
+                Piece::Pawn => 0.18, Piece::Knight | Piece::Bishop => 0.28,
+                Piece::Rook => 0.32, Piece::Queen => 0.38, Piece::King => 0.45,
             };
-            gl::PushMatrix();
-            gl::Translatef(0.0, 0.0, 0.22 + turret_h * 0.5);
-            draw_cube(0.38, 0.38, turret_h);
-            gl::PopMatrix();
-            // Barrel
+            gl::PushMatrix(); gl::Translatef(0.0, 0.0, 0.22 + turret_h * 0.5); draw_cube(0.38, 0.38, turret_h); gl::PopMatrix();
             if piece != Piece::Pawn {
-                gl::PushMatrix();
-                gl::Translatef(0.0, 0.35, 0.28);
-                gl::Rotatef(90.0, 1.0, 0.0, 0.0);
-                draw_cube(0.08, 0.08, 0.45);
-                gl::PopMatrix();
+                gl::PushMatrix(); gl::Translatef(0.0, 0.35, 0.28); gl::Rotatef(90.0, 1.0, 0.0, 0.0); draw_cube(0.08, 0.08, 0.45); gl::PopMatrix();
             }
         }
         Theme::Robots => {
-            // Mech torso
             let body_h = match piece {
-                Piece::Pawn => 0.35,
-                Piece::Knight | Piece::Bishop => 0.5,
-                Piece::Rook => 0.55,
-                Piece::Queen => 0.65,
-                Piece::King => 0.75,
+                Piece::Pawn => 0.35, Piece::Knight | Piece::Bishop => 0.5,
+                Piece::Rook => 0.55, Piece::Queen => 0.65, Piece::King => 0.75,
             };
-            gl::PushMatrix();
-            gl::Translatef(0.0, 0.0, body_h * 0.4);
-            draw_cube(0.32, 0.28, body_h * 0.7);
-            gl::PopMatrix();
-            // Head
-            gl::PushMatrix();
-            gl::Translatef(0.0, 0.0, body_h * 0.85);
-            draw_cube(0.22, 0.22, 0.22);
-            gl::PopMatrix();
-            // Arms
-            gl::PushMatrix();
-            gl::Translatef(-0.28, 0.0, body_h * 0.45);
-            draw_cube(0.1, 0.12, body_h * 0.5);
-            gl::PopMatrix();
-            gl::PushMatrix();
-            gl::Translatef(0.28, 0.0, body_h * 0.45);
-            draw_cube(0.1, 0.12, body_h * 0.5);
-            gl::PopMatrix();
-            // Legs
-            gl::PushMatrix();
-            gl::Translatef(-0.12, 0.0, 0.1);
-            draw_cube(0.1, 0.12, 0.22);
-            gl::PopMatrix();
-            gl::PushMatrix();
-            gl::Translatef(0.12, 0.0, 0.1);
-            draw_cube(0.1, 0.12, 0.22);
-            gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(0.0, 0.0, body_h * 0.4); draw_cube(0.32, 0.28, body_h * 0.7); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(0.0, 0.0, body_h * 0.85); draw_cube(0.22, 0.22, 0.22); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(-0.28, 0.0, body_h * 0.45); draw_cube(0.1, 0.12, body_h * 0.5); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(0.28, 0.0, body_h * 0.45); draw_cube(0.1, 0.12, body_h * 0.5); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(-0.12, 0.0, 0.1); draw_cube(0.1, 0.12, 0.22); gl::PopMatrix();
+            gl::PushMatrix(); gl::Translatef(0.12, 0.0, 0.1); draw_cube(0.1, 0.12, 0.22); gl::PopMatrix();
         }
     }
 }
 
-fn update_status(state: &mut GameState) {
-    let turn = if state.board.side_to_move() == Color::White {
-        "White"
+unsafe fn draw_attack_beam(from: Square, to: Square, progress: f32, theme: Theme, is_capture: bool) {
+    let (x1, y1) = square_to_coords(from);
+    let (x2, y2) = square_to_coords(to);
+    let z = 0.35;
+    let px = x1 + (x2 - x1) * progress;
+    let py = y1 + (y2 - y1) * progress;
+
+    // Beam / missile trail
+    gl::LineWidth(4.0);
+    if theme == Theme::Military {
+        gl::Color3f(1.0, 0.6, 0.1); // orange missile
     } else {
-        "Black"
-    };
+        gl::Color3f(0.3, 0.8, 1.0); // blue energy
+    }
+    gl::Begin(gl::LINES);
+    gl::Vertex3f(x1, y1, z);
+    gl::Vertex3f(px, py, z);
+    gl::End();
+
+    // Projectile head
+    gl::PushMatrix();
+    gl::Translatef(px, py, z);
+    if theme == Theme::Military {
+        gl::Color3f(1.0, 0.4, 0.0);
+        draw_cube(0.12, 0.12, 0.18);
+    } else {
+        gl::Color3f(0.4, 0.9, 1.0);
+        draw_cube(0.14, 0.14, 0.14);
+    }
+    gl::PopMatrix();
+
+    // Explosion burst on capture near end
+    if is_capture && progress > 0.85 {
+        let scale = (progress - 0.85) * 8.0;
+        gl::PushMatrix();
+        gl::Translatef(x2, y2, 0.2);
+        gl::Color4f(1.0, 0.5, 0.1, 0.7);
+        draw_cube(0.4 * scale, 0.4 * scale, 0.2 * scale);
+        gl::PopMatrix();
+    }
+}
+
+fn update_status(state: &mut GameState) {
+    let turn = if state.board.side_to_move() == Color::White { "White" } else { "Black" };
     state.status_text = match state.board.status() {
         BoardStatus::Ongoing => format!("{} to move", turn),
         BoardStatus::Checkmate => format!("Checkmate — {} wins", if state.board.side_to_move() == Color::White { "Black" } else { "White" }),
@@ -202,10 +176,10 @@ fn update_status(state: &mut GameState) {
 }
 
 fn draw_board_and_pieces(state: &GameState) {
-    let flash = state
-        .last_capture_time
-        .map(|t| t.elapsed() < Duration::from_millis(400))
-        .unwrap_or(false);
+    let anim_progress = state.attack.as_ref().map(|a| {
+        let elapsed = a.start.elapsed().as_secs_f32();
+        (elapsed / 0.6).min(1.0)
+    });
 
     unsafe {
         gl::ClearColor(0.08, 0.08, 0.12, 1.0);
@@ -226,11 +200,7 @@ fn draw_board_and_pieces(state: &GameState) {
         for rank in 0..8 {
             for file in 0..8 {
                 let dark = (rank + file) % 2 == 0;
-                if dark {
-                    gl::Color3f(0.25, 0.22, 0.18);
-                } else {
-                    gl::Color3f(0.75, 0.70, 0.62);
-                }
+                gl::Color3f(if dark { 0.25 } else { 0.75 }, if dark { 0.22 } else { 0.70 }, if dark { 0.18 } else { 0.62 });
                 let x = file as f32 - 3.5;
                 let y = rank as f32 - 3.5;
                 gl::Begin(gl::QUADS);
@@ -247,37 +217,49 @@ fn draw_board_and_pieces(state: &GameState) {
             let (x, y) = square_to_coords(sel);
             gl::Color4f(0.2, 0.8, 0.3, 0.55);
             gl::Begin(gl::QUADS);
-            gl::Vertex3f(x - 0.46, y - 0.46, 0.01);
-            gl::Vertex3f(x + 0.46, y - 0.46, 0.01);
-            gl::Vertex3f(x + 0.46, y + 0.46, 0.01);
-            gl::Vertex3f(x - 0.46, y + 0.46, 0.01);
+            gl::Vertex3f(x - 0.46, y - 0.46, 0.01); gl::Vertex3f(x + 0.46, y - 0.46, 0.01);
+            gl::Vertex3f(x + 0.46, y + 0.46, 0.01); gl::Vertex3f(x - 0.46, y + 0.46, 0.01);
             gl::End();
         }
         for &mv in &state.legal_moves {
             let (x, y) = square_to_coords(mv);
             gl::Color4f(0.3, 0.6, 1.0, 0.45);
             gl::Begin(gl::QUADS);
-            gl::Vertex3f(x - 0.32, y - 0.32, 0.015);
-            gl::Vertex3f(x + 0.32, y - 0.32, 0.015);
-            gl::Vertex3f(x + 0.32, y + 0.32, 0.015);
-            gl::Vertex3f(x - 0.32, y + 0.32, 0.015);
+            gl::Vertex3f(x - 0.32, y - 0.32, 0.015); gl::Vertex3f(x + 0.32, y - 0.32, 0.015);
+            gl::Vertex3f(x + 0.32, y + 0.32, 0.015); gl::Vertex3f(x - 0.32, y + 0.32, 0.015);
             gl::End();
+        }
+
+        // Attack animation
+        if let (Some(anim), Some(p)) = (&state.attack, anim_progress) {
+            if p < 1.0 {
+                draw_attack_beam(anim.from, anim.to, p, state.theme, anim.is_capture);
+            }
         }
 
         // Pieces
         for rank in 0..8 {
             for file in 0..8 {
-                let sq = Square::make_square(
-                    chess::Rank::from_index(rank),
-                    chess::File::from_index(file),
-                );
+                let sq = Square::make_square(chess::Rank::from_index(rank), chess::File::from_index(file));
                 if let Some(piece) = state.board.piece_on(sq) {
                     let color = state.board.color_on(sq).unwrap_or(Color::White);
                     let (x, y) = square_to_coords(sq);
                     gl::PushMatrix();
                     gl::Translatef(x, y, 0.0);
-                    draw_piece(piece, state.theme, color, flash && state.selected == Some(sq));
+                    draw_piece(piece, state.theme, color);
                     gl::PopMatrix();
+                }
+            }
+        }
+    }
+}
+
+fn apply_moves(board: &mut Board, moves: &str) {
+    for m in moves.split_whitespace() {
+        if m.len() >= 4 {
+            if let Ok(mv) = m.parse::<ChessMove>() {
+                if board.legal(mv) {
+                    *board = board.make_move_new(mv);
                 }
             }
         }
@@ -286,16 +268,27 @@ fn draw_board_and_pieces(state: &GameState) {
 
 fn main() {
     let app = app::App::default();
-    let mut wind = Window::new(80, 40, WIDTH, HEIGHT, "Grok War Chess 3D");
+    let mut wind = Window::new(60, 20, WIDTH, HEIGHT, "Grok War Chess 3D");
 
-    let mut status = Frame::new(180, 8, 700, 28, "White to move");
-    status.set_label_size(14);
+    let mut status = Frame::new(170, 6, 500, 24, "White to move");
+    status.set_label_size(13);
     status.set_label_color(Color::White);
 
-    let mut theme_btn = Button::new(10, 8, 150, 28, "Theme: Military");
-    theme_btn.set_label_size(12);
+    let mut tip = Frame::new(170, 30, 800, 22, "Click a piece to move. Use Strategy buttons to study classic openings.");
+    tip.set_label_size(12);
+    tip.set_label_color(Color::Yellow);
 
-    let mut gl_wind = GlWindow::new(10, 44, WIDTH - 20, HEIGHT - 54, "");
+    let mut theme_btn = Button::new(10, 6, 145, 24, "Theme: Military");
+    theme_btn.set_label_size(11);
+
+    let mut strat_btns = Vec::new();
+    for (i, (name, _, _)) in STRATEGIES.iter().enumerate() {
+        let mut b = Button::new(10 + (i as i32) * 140, 36, 130, 22, name);
+        b.set_label_size(10);
+        strat_btns.push(b);
+    }
+
+    let mut gl_wind = GlWindow::new(10, 64, WIDTH - 20, HEIGHT - 74, "");
     gl_wind.set_mode(Mode::Opengl3);
 
     let state = Rc::new(RefCell::new(GameState {
@@ -303,8 +296,9 @@ fn main() {
         theme: Theme::Military,
         selected: None,
         legal_moves: Vec::new(),
-        last_capture_time: None,
+        attack: None,
         status_text: "White to move".to_string(),
+        tip_text: "Study classic strategies with the buttons above.".to_string(),
     }));
 
     let state_draw = state.clone();
@@ -312,8 +306,23 @@ fn main() {
         draw_board_and_pieces(&state_draw.borrow());
     });
 
+    // Animation timer
+    let state_anim = state.clone();
+    let mut gl_anim = gl_wind.clone();
+    app::add_timeout3(0.03, move |h| {
+        let mut s = state_anim.borrow_mut();
+        if let Some(anim) = &s.attack {
+            if anim.start.elapsed() > Duration::from_millis(700) {
+                s.attack = None;
+            }
+            gl_anim.redraw();
+        }
+        app::repeat_timeout3(0.03, h);
+    });
+
     let state_click = state.clone();
     let mut status_click = status.clone();
+    let mut tip_click = tip.clone();
     gl_wind.handle(move |w, ev| {
         if ev == Event::Push {
             let (mx, my) = app::event_coords();
@@ -321,35 +330,31 @@ fn main() {
                 let mut s = state_click.borrow_mut();
                 if let Some(sel) = s.selected {
                     if s.legal_moves.contains(&sq) {
-                        // Make the move
                         if let Some(mv) = ChessMove::new(sel, sq, None) {
                             let was_capture = s.board.piece_on(sq).is_some();
+                            s.attack = Some(AttackAnim {
+                                from: sel,
+                                to: sq,
+                                start: Instant::now(),
+                                is_capture: was_capture,
+                            });
                             s.board = s.board.make_move_new(mv);
-                            if was_capture {
-                                s.last_capture_time = Some(Instant::now());
-                            }
                             update_status(&mut s);
                             status_click.set_label(&s.status_text);
+                            tip_click.set_label("Move played. Capture animations show theme attacks.");
                         }
                         s.selected = None;
                         s.legal_moves.clear();
                     } else if s.board.piece_on(sq).is_some() && s.board.color_on(sq) == Some(s.board.side_to_move()) {
-                        // Reselect
                         s.selected = Some(sq);
-                        s.legal_moves = MoveGen::new_legal(&s.board)
-                            .filter(|m| m.get_source() == sq)
-                            .map(|m| m.get_dest())
-                            .collect();
+                        s.legal_moves = MoveGen::new_legal(&s.board).filter(|m| m.get_source() == sq).map(|m| m.get_dest()).collect();
                     } else {
                         s.selected = None;
                         s.legal_moves.clear();
                     }
                 } else if s.board.piece_on(sq).is_some() && s.board.color_on(sq) == Some(s.board.side_to_move()) {
                     s.selected = Some(sq);
-                    s.legal_moves = MoveGen::new_legal(&s.board)
-                        .filter(|m| m.get_source() == sq)
-                        .map(|m| m.get_dest())
-                        .collect();
+                    s.legal_moves = MoveGen::new_legal(&s.board).filter(|m| m.get_source() == sq).map(|m| m.get_dest()).collect();
                 }
             }
             w.redraw();
@@ -363,22 +368,35 @@ fn main() {
     let mut gl_for_theme = gl_wind.clone();
     theme_btn.set_callback(move |b| {
         let mut s = state_theme.borrow_mut();
-        s.theme = if s.theme == Theme::Military {
-            Theme::Robots
-        } else {
-            Theme::Military
-        };
-        b.set_label(if s.theme == Theme::Military {
-            "Theme: Military"
-        } else {
-            "Theme: Robots"
-        });
+        s.theme = if s.theme == Theme::Military { Theme::Robots } else { Theme::Military };
+        b.set_label(if s.theme == Theme::Military { "Theme: Military" } else { "Theme: Robots" });
         gl_for_theme.redraw();
     });
+
+    for (i, btn) in strat_btns.iter_mut().enumerate() {
+        let state_s = state.clone();
+        let mut tip_s = tip.clone();
+        let mut status_s = status.clone();
+        let mut gl_s = gl_wind.clone();
+        let moves = STRATEGIES[i].1.to_string();
+        let tip = STRATEGIES[i].2.to_string();
+        let name = STRATEGIES[i].0.to_string();
+        btn.set_callback(move |_| {
+            let mut s = state_s.borrow_mut();
+            s.board = Board::default();
+            apply_moves(&mut s.board, &moves);
+            s.selected = None;
+            s.legal_moves.clear();
+            s.attack = None;
+            update_status(&mut s);
+            status_s.set_label(&s.status_text);
+            tip_s.set_label(&format!("{} — {}", name, tip));
+            gl_s.redraw();
+        });
+    }
 
     wind.end();
     wind.show();
     gl_wind.show();
-
     app.run().unwrap();
 }
