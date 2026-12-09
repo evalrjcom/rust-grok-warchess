@@ -1,13 +1,10 @@
 use chess::{Board, BoardStatus, ChessMove, Color as ChessColor, MoveGen, Piece, Square};
 use fltk::{
-    app, button::Button, dialog, enums::*, frame::Frame, input::Input, prelude::*, window::{GlWindow, Window},
+    app, button::Button, draw, enums::*, frame::Frame, input::Input, prelude::*, window::{GlWindow, Window},
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-
-#[macro_use]
-extern crate gl;
 
 const WIDTH: i32 = 1380;
 const HEIGHT: i32 = 940;
@@ -58,15 +55,15 @@ const TRAPS: &[(&str, &str, &str)] = &[
     ("Stafford Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 f6c6 e5c6 d7c6", "GM tip: Black sacs a pawn for rapid development and open lines. White must return material carefully or face a fierce attack."),
 ];
 
-fn square_to_coords(sq: Square) -> (f32, f32) {
-    let file = sq.get_file().to_index() as f32;
-    let rank = sq.get_rank().to_index() as f32;
-    (file - 3.5, rank - 3.5)
+fn square_to_pixel(sq: Square, origin_x: i32, origin_y: i32, sq_size: i32) -> (i32, i32) {
+    let file = sq.get_file().to_index() as i32;
+    let rank = 7 - sq.get_rank().to_index() as i32;
+    (origin_x + file * sq_size, origin_y + rank * sq_size)
 }
 
-fn coords_to_square(x: f32, y: f32) -> Option<Square> {
-    let file = (x + 3.5).round() as i32;
-    let rank = (y + 3.5).round() as i32;
+fn pixel_to_square(mx: i32, my: i32, origin_x: i32, origin_y: i32, sq_size: i32) -> Option<Square> {
+    let file = (mx - origin_x) / sq_size;
+    let rank = 7 - (my - origin_y) / sq_size;
     if (0..8).contains(&file) && (0..8).contains(&rank) {
         Some(Square::make_square(
             chess::Rank::from_index(rank as usize),
@@ -77,92 +74,20 @@ fn coords_to_square(x: f32, y: f32) -> Option<Square> {
     }
 }
 
-fn screen_to_board(mx: i32, my: i32, win_w: i32, win_h: i32) -> Option<Square> {
-    let nx = (mx as f32 / win_w as f32) * 10.0 - 5.0;
-    let ny = ((win_h - my) as f32 / win_h as f32) * 8.0 - 4.0;
-    let x = nx * 0.85 - ny * 0.25;
-    let y = ny * 0.9 + nx * 0.15;
-    coords_to_square(x, y)
-}
-
-fn piece_color(theme: Theme, color: ChessColor) -> (f32, f32, f32) {
-    match (theme, color) {
-        (Theme::Military, ChessColor::White) => (0.55, 0.62, 0.42),
-        (Theme::Military, ChessColor::Black) => (0.32, 0.35, 0.25),
-        (Theme::Robots, ChessColor::White) => (0.72, 0.78, 0.88),
-        (Theme::Robots, ChessColor::Black) => (0.38, 0.22, 0.52),
-    }
-}
-
-unsafe fn draw_cube(sx: f32, sy: f32, sz: f32) {
-    gl::PushMatrix();
-    gl::Scalef(sx, sy, sz);
-    gl::Begin(gl::QUADS);
-    gl::Vertex3f(-0.5, -0.5, 0.5); gl::Vertex3f(0.5, -0.5, 0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(-0.5, 0.5, 0.5);
-    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(-0.5, 0.5, -0.5); gl::Vertex3f(0.5, 0.5, -0.5); gl::Vertex3f(0.5, -0.5, -0.5);
-    gl::Vertex3f(-0.5, 0.5, -0.5); gl::Vertex3f(-0.5, 0.5, 0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(0.5, 0.5, -0.5);
-    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(0.5, -0.5, -0.5); gl::Vertex3f(0.5, -0.5, 0.5); gl::Vertex3f(-0.5, -0.5, 0.5);
-    gl::Vertex3f(0.5, -0.5, -0.5); gl::Vertex3f(0.5, 0.5, -0.5); gl::Vertex3f(0.5, 0.5, 0.5); gl::Vertex3f(0.5, -0.5, 0.5);
-    gl::Vertex3f(-0.5, -0.5, -0.5); gl::Vertex3f(-0.5, -0.5, 0.5); gl::Vertex3f(-0.5, 0.5, 0.5); gl::Vertex3f(-0.5, 0.5, -0.5);
-    gl::End();
-    gl::PopMatrix();
-}
-
-unsafe fn draw_piece(piece: Piece, theme: Theme, color: ChessColor) {
-    let (r, g, b) = piece_color(theme, color);
-    gl::Color3f(r, g, b);
-    match theme {
-        Theme::Military => {
-            gl::PushMatrix(); gl::Translatef(0.0, 0.0, 0.12); draw_cube(0.55, 0.7, 0.22); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(-0.28, 0.0, 0.08); draw_cube(0.12, 0.75, 0.16); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(0.28, 0.0, 0.08); draw_cube(0.12, 0.75, 0.16); gl::PopMatrix();
-            let turret_h = match piece {
-                Piece::Pawn => 0.18, Piece::Knight | Piece::Bishop => 0.28,
-                Piece::Rook => 0.32, Piece::Queen => 0.38, Piece::King => 0.45,
-            };
-            gl::PushMatrix(); gl::Translatef(0.0, 0.0, 0.22 + turret_h * 0.5); draw_cube(0.38, 0.38, turret_h); gl::PopMatrix();
-            if piece != Piece::Pawn {
-                gl::PushMatrix(); gl::Translatef(0.0, 0.35, 0.28); gl::Rotatef(90.0, 1.0, 0.0, 0.0); draw_cube(0.08, 0.08, 0.45); gl::PopMatrix();
-            }
-        }
-        Theme::Robots => {
-            let body_h = match piece {
-                Piece::Pawn => 0.35, Piece::Knight | Piece::Bishop => 0.5,
-                Piece::Rook => 0.55, Piece::Queen => 0.65, Piece::King => 0.75,
-            };
-            gl::PushMatrix(); gl::Translatef(0.0, 0.0, body_h * 0.4); draw_cube(0.32, 0.28, body_h * 0.7); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(0.0, 0.0, body_h * 0.85); draw_cube(0.22, 0.22, 0.22); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(-0.28, 0.0, body_h * 0.45); draw_cube(0.1, 0.12, body_h * 0.5); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(0.28, 0.0, body_h * 0.45); draw_cube(0.1, 0.12, body_h * 0.5); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(-0.12, 0.0, 0.1); draw_cube(0.1, 0.12, 0.22); gl::PopMatrix();
-            gl::PushMatrix(); gl::Translatef(0.12, 0.0, 0.1); draw_cube(0.1, 0.12, 0.22); gl::PopMatrix();
-        }
-    }
-}
-
-unsafe fn draw_attack_beam(from: Square, to: Square, progress: f32, theme: Theme, is_capture: bool) {
-    let (x1, y1) = square_to_coords(from);
-    let (x2, y2) = square_to_coords(to);
-    let z = 0.35;
-    let px = x1 + (x2 - x1) * progress;
-    let py = y1 + (y2 - y1) * progress;
-    gl::LineWidth(4.0);
-    if theme == Theme::Military { gl::Color3f(1.0, 0.6, 0.1); } else { gl::Color3f(0.3, 0.8, 1.0); }
-    gl::Begin(gl::LINES);
-    gl::Vertex3f(x1, y1, z); gl::Vertex3f(px, py, z);
-    gl::End();
-    gl::PushMatrix();
-    gl::Translatef(px, py, z);
-    if theme == Theme::Military { gl::Color3f(1.0, 0.4, 0.0); draw_cube(0.12, 0.12, 0.18); }
-    else { gl::Color3f(0.4, 0.9, 1.0); draw_cube(0.14, 0.14, 0.14); }
-    gl::PopMatrix();
-    if is_capture && progress > 0.85 {
-        let scale = (progress - 0.85) * 8.0;
-        gl::PushMatrix();
-        gl::Translatef(x2, y2, 0.2);
-        gl::Color4f(1.0, 0.5, 0.1, 0.7);
-        draw_cube(0.4 * scale, 0.4 * scale, 0.2 * scale);
-        gl::PopMatrix();
+fn piece_symbol(piece: Piece, color: ChessColor) -> &'static str {
+    match (piece, color) {
+        (Piece::King, ChessColor::White) => "K",
+        (Piece::Queen, ChessColor::White) => "Q",
+        (Piece::Rook, ChessColor::White) => "R",
+        (Piece::Bishop, ChessColor::White) => "B",
+        (Piece::Knight, ChessColor::White) => "N",
+        (Piece::Pawn, ChessColor::White) => "P",
+        (Piece::King, ChessColor::Black) => "k",
+        (Piece::Queen, ChessColor::Black) => "q",
+        (Piece::Rook, ChessColor::Black) => "r",
+        (Piece::Bishop, ChessColor::Black) => "b",
+        (Piece::Knight, ChessColor::Black) => "n",
+        (Piece::Pawn, ChessColor::Black) => "p",
     }
 }
 
@@ -175,62 +100,47 @@ fn update_status(state: &mut GameState) {
     };
 }
 
-fn draw_board_and_pieces(state: &GameState) {
-    let anim_progress = state.attack.as_ref().map(|a| (a.start.elapsed().as_secs_f32() / 0.6).min(1.0));
-    unsafe {
-        gl::ClearColor(0.08, 0.08, 0.12, 1.0);
-        gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
-        gl::Enable(gl::DEPTH_TEST);
-        gl::Enable(gl::BLEND);
-        gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
-        gl::MatrixMode(gl::PROJECTION); gl::LoadIdentity();
-        gl::Ortho(-5.0, 5.0, -4.0, 4.0, -10.0, 10.0);
-        gl::MatrixMode(gl::MODELVIEW); gl::LoadIdentity();
-        gl::Rotatef(25.0, 1.0, 0.0, 0.0); gl::Rotatef(-30.0, 0.0, 1.0, 0.0);
+fn draw_board_and_pieces(state: &GameState, w: &GlWindow) {
+    let ww = w.w();
+    let wh = w.h();
+    let margin = 20;
+    let board_size = (ww.min(wh) - margin * 2).max(200);
+    let sq_size = board_size / 8;
+    let origin_x = (ww - board_size) / 2;
+    let origin_y = (wh - board_size) / 2;
 
-        for rank in 0..8 {
-            for file in 0..8 {
-                let dark = (rank + file) % 2 == 0;
-                gl::Color3f(if dark { 0.25 } else { 0.75 }, if dark { 0.22 } else { 0.70 }, if dark { 0.18 } else { 0.62 });
-                let x = file as f32 - 3.5; let y = rank as f32 - 3.5;
-                gl::Begin(gl::QUADS);
-                gl::Vertex3f(x - 0.48, y - 0.48, 0.0); gl::Vertex3f(x + 0.48, y - 0.48, 0.0);
-                gl::Vertex3f(x + 0.48, y + 0.48, 0.0); gl::Vertex3f(x - 0.48, y + 0.48, 0.0);
-                gl::End();
-            }
-        }
+    draw::draw_rect_fill(0, 0, ww, wh, Color::from_rgb(20, 20, 30));
 
-        if let Some(sel) = state.selected {
-            let (x, y) = square_to_coords(sel);
-            gl::Color4f(0.2, 0.8, 0.3, 0.55);
-            gl::Begin(gl::QUADS);
-            gl::Vertex3f(x - 0.46, y - 0.46, 0.01); gl::Vertex3f(x + 0.46, y - 0.46, 0.01);
-            gl::Vertex3f(x + 0.46, y + 0.46, 0.01); gl::Vertex3f(x - 0.46, y + 0.46, 0.01);
-            gl::End();
+    for rank in 0..8 {
+        for file in 0..8 {
+            let dark = (rank + file) % 2 == 0;
+            let color = if dark { Color::from_rgb(64, 56, 46) } else { Color::from_rgb(191, 178, 158) };
+            let x = origin_x + file * sq_size;
+            let y = origin_y + rank * sq_size;
+            draw::draw_rect_fill(x, y, sq_size, sq_size, color);
         }
-        for &mv in &state.legal_moves {
-            let (x, y) = square_to_coords(mv);
-            gl::Color4f(0.3, 0.6, 1.0, 0.45);
-            gl::Begin(gl::QUADS);
-            gl::Vertex3f(x - 0.32, y - 0.32, 0.015); gl::Vertex3f(x + 0.32, y - 0.32, 0.015);
-            gl::Vertex3f(x + 0.32, y + 0.32, 0.015); gl::Vertex3f(x - 0.32, y + 0.32, 0.015);
-            gl::End();
-        }
+    }
 
-        if let (Some(anim), Some(p)) = (&state.attack, anim_progress) {
-            if p < 1.0 { draw_attack_beam(anim.from, anim.to, p, state.theme, anim.is_capture); }
-        }
+    if let Some(sel) = state.selected {
+        let (x, y) = square_to_pixel(sel, origin_x, origin_y, sq_size);
+        draw::draw_rect_fill(x + 2, y + 2, sq_size - 4, sq_size - 4, Color::from_rgb(50, 200, 80));
+    }
+    for &mv in &state.legal_moves {
+        let (x, y) = square_to_pixel(mv, origin_x, origin_y, sq_size);
+        draw::draw_rect_fill(x + sq_size / 4, y + sq_size / 4, sq_size / 2, sq_size / 2, Color::from_rgb(80, 150, 255));
+    }
 
-        for rank in 0..8 {
-            for file in 0..8 {
-                let sq = Square::make_square(chess::Rank::from_index(rank), chess::File::from_index(file));
-                if let Some(piece) = state.board.piece_on(sq) {
-                    let color = state.board.color_on(sq).unwrap_or(ChessColor::White);
-                    let (x, y) = square_to_coords(sq);
-                    gl::PushMatrix(); gl::Translatef(x, y, 0.0);
-                    draw_piece(piece, state.theme, color);
-                    gl::PopMatrix();
-                }
+    draw::set_font(Font::HelveticaBold, (sq_size as f32 * 0.5) as i32);
+    for rank in 0..8 {
+        for file in 0..8 {
+            let sq = Square::make_square(chess::Rank::from_index(rank), chess::File::from_index(file));
+            if let Some(piece) = state.board.piece_on(sq) {
+                let color = state.board.color_on(sq).unwrap_or(ChessColor::White);
+                let (x, y) = square_to_pixel(sq, origin_x, origin_y, sq_size);
+                let sym = piece_symbol(piece, color);
+                let text_color = if color == ChessColor::White { Color::White } else { Color::Black };
+                draw::set_draw_color(text_color);
+                draw::draw_text2(sym, x, y, sq_size, sq_size, Align::Center);
             }
         }
     }
@@ -307,7 +217,7 @@ fn main() {
     }));
 
     let state_draw = state.clone();
-    gl_wind.draw(move |_| draw_board_and_pieces(&state_draw.borrow()));
+    gl_wind.draw(move |w| draw_board_and_pieces(&state_draw.borrow(), w));
 
     let state_anim = state.clone();
     let mut gl_anim = gl_wind.clone();
@@ -325,7 +235,14 @@ fn main() {
     gl_wind.handle(move |w, ev| {
         if ev == Event::Push {
             let (mx, my) = app::event_coords();
-            if let Some(sq) = screen_to_board(mx, my, w.w(), w.h()) {
+            let ww = w.w();
+            let wh = w.h();
+            let margin = 20;
+            let board_size = (ww.min(wh) - margin * 2).max(200);
+            let sq_size = board_size / 8;
+            let origin_x = (ww - board_size) / 2;
+            let origin_y = (wh - board_size) / 2;
+            if let Some(sq) = pixel_to_square(mx, my, origin_x, origin_y, sq_size) {
                 let mut s = state_click.borrow_mut();
                 if let Some(sel) = s.selected {
                     if s.legal_moves.contains(&sq) {
