@@ -1,13 +1,13 @@
 use chess::{Board, BoardStatus, ChessMove, Color, MoveGen, Piece, Square};
 use fltk::{
-    app, button::Button, enums::*, frame::Frame, prelude::*, window::{GlWindow, Window},
+    app, button::Button, dialog, enums::*, frame::Frame, input::Input, prelude::*, window::{GlWindow, Window},
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-const WIDTH: i32 = 1280;
-const HEIGHT: i32 = 880;
+const WIDTH: i32 = 1320;
+const HEIGHT: i32 = 920;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Theme {
@@ -42,6 +42,13 @@ const STRATEGIES: &[(&str, &str, &str)] = &[
     ("French Defense", "e2e4 e7e6", "Solid chain. Black challenges the center later with c5 or f6."),
     ("Ruy Lopez", "e2e4 e7e5 g1f3 b8c6 f1b5", "Pressure on the knight. Prepares long-term queenside pressure."),
     ("Caro-Kann", "e2e4 c7c6", "Solid, reliable defense. Prepares d5 without weakening the light squares."),
+];
+
+const TRAPS: &[(&str, &str, &str)] = &[
+    ("Scholar's Mate", "e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7", "Classic 4-move mate. Queen + bishop on f7. Defend f7 early!"),
+    ("Fried Liver", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7", "Knight sac on f7 drags king out. Don't recapture with the knight."),
+    ("Legal's Mate", "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 g7g6 f3e5 g4d1 c4f7 e8e7 c3d5", "Pin is relative. Knight jumps and mates."),
+    ("Blackburne Shilling", "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4 f3e5 d8g5 e5f7 g5g2 h1f1 g2e4 f1e1 d4f3", "Greedy pawn grab leads to smothered mate."),
 ];
 
 fn square_to_coords(sq: Square) -> (f32, f32) {
@@ -232,33 +239,52 @@ fn apply_one_move(board: &mut Board, uci: &str) -> Option<ChessMove> {
     None
 }
 
+fn load_uci_moves(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .filter(|s| s.len() >= 4 && s.chars().all(|c| c.is_alphanumeric()))
+        .map(|s| s.to_string())
+        .collect()
+}
+
 fn main() {
     let app = app::App::default();
-    let mut wind = Window::new(40, 10, WIDTH, HEIGHT, "Grok War Chess 3D");
+    let mut wind = Window::new(20, 10, WIDTH, HEIGHT, "Grok War Chess 3D");
 
-    let mut status = Frame::new(160, 4, 480, 22, "White to move");
-    status.set_label_size(13); status.set_label_color(Color::White);
+    let mut status = Frame::new(160, 4, 500, 20, "White to move");
+    status.set_label_size(12); status.set_label_color(Color::White);
 
-    let mut tip = Frame::new(160, 26, 900, 20, "Click strategy then Next Move to step through the opening.");
-    tip.set_label_size(12); tip.set_label_color(Color::Yellow);
+    let mut tip = Frame::new(160, 24, 950, 18, "Strategies | Traps | Load UCI moves. Use Next Move to step.");
+    tip.set_label_size(11); tip.set_label_color(Color::Yellow);
 
-    let mut theme_btn = Button::new(8, 4, 140, 22, "Theme: Military");
-    theme_btn.set_label_size(11);
+    let mut theme_btn = Button::new(8, 2, 140, 20, "Theme: Military");
+    theme_btn.set_label_size(10);
 
-    let mut next_btn = Button::new(8, 28, 100, 22, "Next Move");
-    next_btn.set_label_size(11);
+    let mut next_btn = Button::new(8, 24, 90, 20, "Next Move");
+    next_btn.set_label_size(10);
 
-    let mut reset_btn = Button::new(114, 28, 80, 22, "Reset");
-    reset_btn.set_label_size(11);
+    let mut reset_btn = Button::new(102, 24, 70, 20, "Reset");
+    reset_btn.set_label_size(10);
 
+    let mut load_btn = Button::new(176, 24, 100, 20, "Load Moves");
+    load_btn.set_label_size(10);
+
+    // Strategy buttons
     let mut strat_btns = Vec::new();
     for (i, (name, _, _)) in STRATEGIES.iter().enumerate() {
-        let mut b = Button::new(8 + (i as i32) * 130, 54, 122, 20, name);
-        b.set_label_size(9);
+        let mut b = Button::new(8 + (i as i32) * 118, 48, 112, 18, name);
+        b.set_label_size(8);
         strat_btns.push(b);
     }
 
-    let mut gl_wind = GlWindow::new(8, 78, WIDTH - 16, HEIGHT - 86, "");
+    // Trap buttons
+    let mut trap_btns = Vec::new();
+    for (i, (name, _, _)) in TRAPS.iter().enumerate() {
+        let mut b = Button::new(8 + (i as i32) * 160, 70, 152, 18, name);
+        b.set_label_size(8);
+        trap_btns.push(b);
+    }
+
+    let mut gl_wind = GlWindow::new(8, 94, WIDTH - 16, HEIGHT - 102, "");
     gl_wind.set_mode(Mode::Opengl3);
 
     let state = Rc::new(RefCell::new(GameState {
@@ -287,7 +313,6 @@ fn main() {
         app::repeat_timeout3(0.03, h);
     });
 
-    // Click handling (same as before)
     let state_click = state.clone();
     let mut status_c = status.clone();
     gl_wind.handle(move |w, ev| {
@@ -328,7 +353,6 @@ fn main() {
         gl_theme.redraw();
     });
 
-    // Next Move for teaching
     let state_next = state.clone();
     let mut tip_next = tip.clone();
     let mut status_next = status.clone();
@@ -342,7 +366,7 @@ fn main() {
                     from: mv.get_source(),
                     to: mv.get_dest(),
                     start: Instant::now(),
-                    is_capture: s.board.piece_on(mv.get_dest()).is_some(),
+                    is_capture: false, // re-check after move if needed
                 });
                 s.teaching_index += 1;
                 update_status(&mut s);
@@ -367,10 +391,48 @@ fn main() {
         s.attack = None;
         update_status(&mut s);
         status_reset.set_label(&s.status_text);
-        tip_reset.set_label("Board reset. Choose a strategy to study.");
+        tip_reset.set_label("Board reset. Choose a strategy or trap.");
         gl_reset.redraw();
     });
 
+    // Load Moves button — paste UCI moves
+    let state_load = state.clone();
+    let mut tip_load = tip.clone();
+    let mut status_load = status.clone();
+    let mut gl_load = gl_wind.clone();
+    load_btn.set_callback(move |_| {
+        let mut input = Input::new(200, 200, 400, 30, "Paste UCI moves (e.g. e2e4 e7e5):");
+        input.set_value("e2e4 e7e5 g1f3 b8c6");
+        let mut ok = Button::new(320, 240, 80, 25, "Load");
+        let mut win = Window::new(250, 180, 500, 100, "Load Moves");
+        win.add(&input);
+        win.add(&ok);
+        win.end();
+        win.show();
+
+        let state_l = state_load.clone();
+        let mut tip_l = tip_load.clone();
+        let mut status_l = status_load.clone();
+        let mut gl_l = gl_load.clone();
+        ok.set_callback(move |_| {
+            let text = input.value();
+            let moves = load_uci_moves(&text);
+            let mut s = state_l.borrow_mut();
+            s.board = Board::default();
+            s.teaching_moves = moves;
+            s.teaching_index = 0;
+            s.selected = None;
+            s.legal_moves.clear();
+            s.attack = None;
+            s.tip_text = "Custom moves loaded".into();
+            update_status(&mut s);
+            status_l.set_label(&s.status_text);
+            tip_l.set_label(&format!("Loaded {} moves. Press Next Move.", s.teaching_moves.len()));
+            gl_l.redraw();
+        });
+    });
+
+    // Strategy buttons
     for (i, btn) in strat_btns.iter_mut().enumerate() {
         let state_s = state.clone();
         let mut tip_s = tip.clone();
@@ -382,7 +444,7 @@ fn main() {
         btn.set_callback(move |_| {
             let mut s = state_s.borrow_mut();
             s.board = Board::default();
-            s.teaching_moves = moves_str.split_whitespace().map(|s| s.to_string()).collect();
+            s.teaching_moves = load_uci_moves(&moves_str);
             s.teaching_index = 0;
             s.selected = None;
             s.legal_moves.clear();
@@ -390,7 +452,32 @@ fn main() {
             s.tip_text = tip.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
-            tip_s.set_label(&format!("{} — {}  (press Next Move)", name, tip));
+            tip_s.set_label(&format!("{} — {} (Next Move)", name, tip));
+            gl_s.redraw();
+        });
+    }
+
+    // Trap buttons
+    for (i, btn) in trap_btns.iter_mut().enumerate() {
+        let state_s = state.clone();
+        let mut tip_s = tip.clone();
+        let mut status_s = status.clone();
+        let mut gl_s = gl_wind.clone();
+        let moves_str = TRAPS[i].1.to_string();
+        let tip = TRAPS[i].2.to_string();
+        let name = TRAPS[i].0.to_string();
+        btn.set_callback(move |_| {
+            let mut s = state_s.borrow_mut();
+            s.board = Board::default();
+            s.teaching_moves = load_uci_moves(&moves_str);
+            s.teaching_index = 0;
+            s.selected = None;
+            s.legal_moves.clear();
+            s.attack = None;
+            s.tip_text = tip.clone();
+            update_status(&mut s);
+            status_s.set_label(&s.status_text);
+            tip_s.set_label(&format!("TRAP: {} — {} (Next Move)", name, tip));
             gl_s.redraw();
         });
     }
