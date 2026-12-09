@@ -1,37 +1,35 @@
 # rust-grok-warchess
 
-3D War Chess game in Rust + FLTK (OpenGL) that teaches correct moves as taught by a grandmaster.
+3D War Chess in Rust + FLTK that teaches correct moves as taught by a grandmaster.
 
-## Themes
+## Themes (simple procedural models)
 
-- **Military**: Tanks, aircraft, artillery
-- **Robots**: Transformers / Robotech-style mechs
-
-## Releases (single binaries)
-
-Download from the [Releases](https://github.com/evalrjcom/rust-grok-warchess/releases) page:
-
-- `rust-grok-warchess-linux-x86_64` — single executable (FLTK statically linked; needs libX11/libGL which are standard on desktop Linux)
-- `rust-grok-warchess-windows-x86_64.exe` — standalone Windows executable
-
-Built with size-optimized release profile (`opt-level=z`, LTO, strip, panic=abort).
-
-## Build from source
-
-```bash
-cargo build --release
-```
+- **Military**: Tanks (tracks, hull, turret, barrel) — height and barrel length vary by piece type
+- **Robots**: Mechs (torso, head, arms, legs) — size varies by piece type
 
 ## Current Features
 
-- Full chess rules via the `chess` crate
-- Basic 3D board rendering with OpenGL
-- Theme switcher (Military / Robots)
-- Piece height by type, color by side + theme
+- Full chess rules via the `chess` crate (legal moves only)
+- 3D board with OpenGL
+- Theme switcher (Military tanks ↔ Robot mechs)
+- Click to select piece → highlights legal destinations → click to move
+- Capture flash
+- Status label (turn / checkmate / stalemate)
+- Size-optimized release profile
 
-## Next
+## Releases
 
-- Accurate mouse-to-square picking
-- Move execution + capture animations
+See [Releases](https://github.com/evalrjcom/rust-grok-warchess/releases) for single-file Windows and Linux binaries.
+
+## Build
+
+```bash
+cargo run --release
+```
+
+## Next ideas
+
 - Grandmaster tip panel
-- Real 3D models / procedural pieces
+- Better attack animations (missile / energy beam)
+- PGN replay mode
+- Adaptive micro-puzzles
