@@ -56,7 +56,6 @@ const TRAPS: &[(&str, &str, &str)] = &[
     ("Lasker Trap", "d2d4 d7d5 c2c4 e7e5 d4e5 d5c4 b1c3 f8b4 e2e3 b8c6 a2a3 b4c3 b2c3 c6e5", "GM tip: Albin Counter-Gambit trap. White's natural development loses a piece to the queen check and knight fork."),
     ("Damiano Trap", "e2e4 e7e5 g1f3 f7f6 f3e5 d8e7 e5f7 e7e4 f7d6 e4e2 d6c8 e2d1 c8e7 d1e1", "GM tip: 2...f6 is a common beginner error. It weakens the king and allows a knight fork that wins material."),
     ("Stafford Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 f6c6 e5c6 d7c6", "GM tip: Black sacs a pawn for rapid development and open lines. White must return material carefully or face a fierce attack."),
-    // Expanded traps
     ("Fishing Pole", "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 g7g5", "GM tip: Black's ...g5 and ...Rg8 plan a kingside pawn storm after castling. White must not grab the g-pawn carelessly; close the position or counter in the center."),
     ("Noah's Ark", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 b7b5 a4b3 c6a5", "GM tip: The classic Ruy Lopez trap of the light-squared bishop. ...Na5 followed by ...c5 and ...c4 can bury Bb3. Retreat or exchange early."),
     ("Traxler Counter", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 f8c5", "GM tip: Instead of the Fried Liver, Black ignores the knight and counter-attacks f2. Extremely sharp; calculate every check."),
@@ -124,7 +123,6 @@ fn score_move(board: &Board, mv: ChessMove) -> (i32, String) {
     let to = mv.get_dest();
     let piece = board.piece_on(from).unwrap_or(Piece::Pawn);
 
-    // Capture
     if let Some(captured) = board.piece_on(to) {
         let val = piece_value(captured);
         score += val;
@@ -134,40 +132,29 @@ fn score_move(board: &Board, mv: ChessMove) -> (i32, String) {
         ));
     }
 
-    // Center control
     if is_center(to) {
         score += 40;
         reasons.push("controls center".into());
     }
 
-    // Development (moving off back rank)
     let rank = from.get_rank().to_index();
     let is_white = board.side_to_move() == ChessColor::White;
-    if (is_white && rank == 0 && piece != Piece::King) || (!is_white && rank == 7 && piece != Piece::King)
-    {
+    if (is_white && rank == 0 && piece != Piece::King) || (!is_white && rank == 7 && piece != Piece::King) {
         score += 25;
         reasons.push("develops piece".into());
     }
 
-    // Castling
-    if piece == Piece::King
-        && (from.get_file().to_index() as i32 - to.get_file().to_index() as i32).abs() == 2
-    {
+    if piece == Piece::King && (from.get_file().to_index() as i32 - to.get_file().to_index() as i32).abs() == 2 {
         score += 80;
         reasons.push("castles for king safety".into());
     }
 
-    // Attack on f7/f2
     if to == Square::F7 || to == Square::F2 {
         score += 35;
         reasons.push("targets weak f-pawn".into());
     }
 
-    // Pawn push in opening
-    if piece == Piece::Pawn
-        && ((is_white && to.get_rank().to_index() >= 3)
-            || (!is_white && to.get_rank().to_index() <= 4))
-    {
+    if piece == Piece::Pawn && ((is_white && to.get_rank().to_index() >= 3) || (!is_white && to.get_rank().to_index() <= 4)) {
         score += 15;
         reasons.push("advances pawn".into());
     }
@@ -201,7 +188,7 @@ fn update_status(state: &mut GameState) {
     state.status_text = match state.board.status() {
         BoardStatus::Ongoing => format!("{} to move", turn),
         BoardStatus::Checkmate => format!(
-            "Checkmate — {} wins",
+            "Checkmate \u2014 {} wins",
             if state.board.side_to_move() == ChessColor::White {
                 "Black"
             } else {
@@ -220,7 +207,7 @@ fn draw_attack_visual(
 ) {
     let Some(anim) = &state.attack else { return };
     let elapsed = anim.start.elapsed().as_millis() as f32;
-    let duration = 720.0;
+    let duration = 900.0;
     let t = (elapsed / duration).clamp(0.0, 1.0);
 
     let (x1, y1) = square_to_pixel(anim.from, origin_x, origin_y, sq_size);
@@ -230,25 +217,20 @@ fn draw_attack_visual(
     let cx2 = x2 + sq_size / 2;
     let cy2 = y2 + sq_size / 2;
 
-    // Interpolated projectile position
     let px = cx1 as f32 + (cx2 - cx1) as f32 * t;
     let py = cy1 as f32 + (cy2 - cy1) as f32 * t;
 
     match state.theme {
         Theme::Military => {
-            // Missile trail (thick orange → red)
             draw::set_draw_color(Color::from_rgb(255, 120, 20));
             draw::set_line_style(LineStyle::Solid, 5);
             draw::draw_line(cx1, cy1, px as i32, py as i32);
-            // Core rocket body
             draw::set_draw_color(Color::from_rgb(255, 220, 80));
             draw::set_line_style(LineStyle::Solid, 3);
             draw::draw_line(cx1, cy1, px as i32, py as i32);
-            // Nose tip
             draw::draw_rect_fill(px as i32 - 4, py as i32 - 4, 8, 8, Color::from_rgb(255, 60, 20));
 
             if anim.is_capture && t > 0.75 {
-                // Explosion flash
                 let flash = ((t - 0.75) / 0.25).min(1.0);
                 let r = (18.0 + 30.0 * flash) as i32;
                 draw::draw_rect_fill(
@@ -258,7 +240,6 @@ fn draw_attack_visual(
                     r * 2,
                     Color::from_rgb(255, (180.0 * (1.0 - flash)) as u8, 30),
                 );
-                // Secondary blast ring
                 let r2 = r + 8;
                 draw::set_draw_color(Color::from_rgb(255, 100, 40));
                 draw::set_line_style(LineStyle::Solid, 2);
@@ -266,15 +247,12 @@ fn draw_attack_visual(
             }
         }
         Theme::Robots => {
-            // Energy laser beam
             draw::set_draw_color(Color::from_rgb(40, 220, 255));
             draw::set_line_style(LineStyle::Solid, 6);
             draw::draw_line(cx1, cy1, px as i32, py as i32);
-            // Bright core
             draw::set_draw_color(Color::from_rgb(200, 255, 255));
             draw::set_line_style(LineStyle::Solid, 2);
             draw::draw_line(cx1, cy1, px as i32, py as i32);
-            // Leading energy node
             draw::draw_rect_fill(
                 px as i32 - 5,
                 py as i32 - 5,
@@ -284,7 +262,6 @@ fn draw_attack_visual(
             );
 
             if anim.is_capture && t > 0.7 {
-                // Digital impact burst
                 let flash = ((t - 0.7) / 0.3).min(1.0);
                 let r = (12.0 + 28.0 * flash) as i32;
                 draw::draw_rect_fill(
@@ -298,7 +275,6 @@ fn draw_attack_visual(
                         255,
                     ),
                 );
-                // Cross sparks
                 draw::set_draw_color(Color::from_rgb(255, 100, 255));
                 draw::set_line_style(LineStyle::Solid, 2);
                 let s = (r as f32 * 1.4) as i32;
@@ -307,7 +283,6 @@ fn draw_attack_visual(
             }
         }
     }
-    // Reset line style so later text/rects are unaffected
     draw::set_line_style(LineStyle::Solid, 0);
 }
 
@@ -336,7 +311,6 @@ fn draw_board_and_pieces(state: &GameState, w: &Window) {
         }
     }
 
-    // Suggested move highlight (gold)
     if let Some((from, to)) = state.suggested {
         let (x1, y1) = square_to_pixel(from, origin_x, origin_y, sq_size);
         let (x2, y2) = square_to_pixel(to, origin_x, origin_y, sq_size);
@@ -377,8 +351,8 @@ fn draw_board_and_pieces(state: &GameState, w: &Window) {
         );
     }
 
-    // Pieces (letter glyphs for now — 3D tank/mech models later)
-    draw::set_font(Font::HelveticaBold, (sq_size as f32 * 0.5) as i32);
+    // Themed geometric pieces (simple shapes + letter \u2014 full 3D models later)
+    draw::set_font(Font::HelveticaBold, (sq_size as f32 * 0.38) as i32);
     for rank in 0..8 {
         for file in 0..8 {
             let sq = Square::make_square(
@@ -388,35 +362,75 @@ fn draw_board_and_pieces(state: &GameState, w: &Window) {
             if let Some(piece) = state.board.piece_on(sq) {
                 let color = state.board.color_on(sq).unwrap_or(ChessColor::White);
                 let (x, y) = square_to_pixel(sq, origin_x, origin_y, sq_size);
+                let cx = x + sq_size / 2;
+                let cy = y + sq_size / 2;
+                let r = sq_size / 3;
+
+                let (body, accent, text_col) = match (state.theme, color) {
+                    (Theme::Military, ChessColor::White) => (
+                        Color::from_rgb(70, 110, 60),
+                        Color::from_rgb(180, 160, 80),
+                        Color::White,
+                    ),
+                    (Theme::Military, ChessColor::Black) => (
+                        Color::from_rgb(80, 55, 40),
+                        Color::from_rgb(160, 100, 60),
+                        Color::from_rgb(240, 230, 210),
+                    ),
+                    (Theme::Robots, ChessColor::White) => (
+                        Color::from_rgb(40, 80, 140),
+                        Color::from_rgb(120, 200, 255),
+                        Color::White,
+                    ),
+                    (Theme::Robots, ChessColor::Black) => (
+                        Color::from_rgb(90, 30, 110),
+                        Color::from_rgb(200, 80, 255),
+                        Color::from_rgb(240, 220, 255),
+                    ),
+                };
+
+                match piece {
+                    Piece::Pawn => {
+                        draw::draw_rect_fill(cx - r / 2, cy - r / 4, r, r / 2, body);
+                        draw::draw_circle_fill(cx, cy - r / 2, r / 3, accent);
+                    }
+                    Piece::Knight => {
+                        draw::draw_rect_fill(cx - r, cy - r / 2, r * 2, r, body);
+                        draw::draw_circle_fill(cx + r / 2, cy - r / 3, r / 2, accent);
+                    }
+                    Piece::Bishop => {
+                        draw::draw_rect_fill(cx - r / 2, cy - r, r, r * 2, body);
+                        draw::draw_circle_fill(cx, cy - r, r / 3, accent);
+                    }
+                    Piece::Rook => {
+                        draw::draw_rect_fill(cx - r, cy - r / 2, r * 2, r, body);
+                        draw::draw_rect_fill(cx - r, cy - r, r * 2, r / 3, accent);
+                    }
+                    Piece::Queen => {
+                        draw::draw_rect_fill(cx - r, cy - r / 2, r * 2, r, body);
+                        for i in 0..3 {
+                            draw::draw_circle_fill(
+                                cx - r / 2 + i * (r / 2),
+                                cy - r,
+                                r / 4,
+                                accent,
+                            );
+                        }
+                    }
+                    Piece::King => {
+                        draw::draw_rect_fill(cx - r, cy - r / 2, r * 2, r, body);
+                        draw::draw_rect_fill(cx - r / 6, cy - r - r / 2, r / 3, r, accent);
+                        draw::draw_rect_fill(cx - r / 2, cy - r, r, r / 3, accent);
+                    }
+                }
+
                 let sym = piece_symbol(piece, color);
-
-                // Theme-tinted piece plate for a bit more visual identity
-                let plate = match (state.theme, color) {
-                    (Theme::Military, ChessColor::White) => Color::from_rgb(40, 70, 40),
-                    (Theme::Military, ChessColor::Black) => Color::from_rgb(50, 35, 25),
-                    (Theme::Robots, ChessColor::White) => Color::from_rgb(30, 50, 80),
-                    (Theme::Robots, ChessColor::Black) => Color::from_rgb(50, 20, 60),
-                };
-                draw::draw_rect_fill(
-                    x + sq_size / 6,
-                    y + sq_size / 6,
-                    sq_size * 2 / 3,
-                    sq_size * 2 / 3,
-                    plate,
-                );
-
-                let text_color = if color == ChessColor::White {
-                    Color::White
-                } else {
-                    Color::from_rgb(220, 220, 220)
-                };
-                draw::set_draw_color(text_color);
-                draw::draw_text2(sym, x, y, sq_size, sq_size, Align::Center);
+                draw::set_draw_color(text_col);
+                draw::draw_text2(sym, x, y + sq_size / 6, sq_size, sq_size / 2, Align::Center);
             }
         }
     }
 
-    // Attack animation on top of everything
     draw_attack_visual(state, origin_x, origin_y, sq_size);
 }
 
@@ -510,7 +524,7 @@ fn main() {
     app::add_timeout3(0.03, move |h| {
         let mut s = state_anim.borrow_mut();
         if let Some(a) = &s.attack {
-            if a.start.elapsed() > Duration::from_millis(750) {
+            if a.start.elapsed() > Duration::from_millis(950) {
                 s.attack = None;
             }
             board_anim.redraw();
@@ -604,8 +618,6 @@ fn main() {
         if s.teaching_index < s.teaching_moves.len() {
             let uci = s.teaching_moves[s.teaching_index].clone();
             if let Some(mv) = apply_one_move(&mut s.board, &uci) {
-                // After make_move the destination no longer holds the captured piece;
-                // use a strong visual for teaching steps so the attack FX is obvious.
                 s.attack = Some(AttackAnim {
                     from: mv.get_source(),
                     to: mv.get_dest(),
@@ -616,7 +628,7 @@ fn main() {
                 update_status(&mut s);
                 status_next.set_label(&s.status_text);
                 tip_next.set_label(&format!(
-                    "Step {}/{} — {}",
+                    "Step {}/{} \u2014 {}",
                     s.teaching_index,
                     s.teaching_moves.len(),
                     s.tip_text
@@ -634,7 +646,7 @@ fn main() {
         if let Some((mv, reason)) = find_best_move(&s.board) {
             s.suggested = Some((mv.get_source(), mv.get_dest()));
             s.suggestion_text = format!(
-                "Best: {}{} — {}",
+                "Best: {}{} \u2014 {}",
                 mv.get_source().to_string(),
                 mv.get_dest().to_string(),
                 reason
@@ -725,7 +737,7 @@ fn main() {
             s.tip_text = tip_str.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
-            tip_s.set_label(&format!("{} — {}", name, tip_str));
+            tip_s.set_label(&format!("{} \u2014 {}", name, tip_str));
             board_s.redraw();
         });
     }
@@ -750,7 +762,7 @@ fn main() {
             s.tip_text = tip_str.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
-            tip_s.set_label(&format!("TRAP: {} — {}", name, tip_str));
+            tip_s.set_label(&format!("TRAP: {} \u2014 {}", name, tip_str));
             board_s.redraw();
         });
     }
