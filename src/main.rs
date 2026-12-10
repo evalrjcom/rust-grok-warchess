@@ -32,6 +32,8 @@ struct GameState {
     tip_text: String,
     teaching_moves: Vec<String>,
     teaching_index: usize,
+    suggested: Option<(Square, Square)>,
+    suggestion_text: String,
 }
 
 const STRATEGIES: &[(&str, &str, &str)] = &[
@@ -91,6 +93,88 @@ fn piece_symbol(piece: Piece, color: ChessColor) -> &'static str {
     }
 }
 
+fn piece_value(piece: Piece) -> i32 {
+    match piece {
+        Piece::Pawn => 100,
+        Piece::Knight => 320,
+        Piece::Bishop => 330,
+        Piece::Rook => 500,
+        Piece::Queen => 900,
+        Piece::King => 20000,
+    }
+}
+
+fn is_center(sq: Square) -> bool {
+    matches!(sq, Square::D4 | Square::E4 | Square::D5 | Square::E5)
+}
+
+fn score_move(board: &Board, mv: ChessMove) -> (i32, String) {
+    let mut score = 0;
+    let mut reasons = Vec::new();
+
+    let from = mv.get_source();
+    let to = mv.get_dest();
+    let piece = board.piece_on(from).unwrap_or(Piece::Pawn);
+
+    // Capture
+    if let Some(captured) = board.piece_on(to) {
+        let val = piece_value(captured);
+        score += val;
+        reasons.push(format!("captures {}", piece_symbol(captured, board.color_on(to).unwrap_or(ChessColor::Black))));
+    }
+
+    // Center control
+    if is_center(to) {
+        score += 40;
+        reasons.push("controls center".into());
+    }
+
+    // Development (moving off back rank)
+    let rank = from.get_rank().to_index();
+    let is_white = board.side_to_move() == ChessColor::White;
+    if (is_white && rank == 0 && piece != Piece::King) || (!is_white && rank == 7 && piece != Piece::King) {
+        score += 25;
+        reasons.push("develops piece".into());
+    }
+
+    // Castling
+    if piece == Piece::King && (from.get_file().to_index() as i32 - to.get_file().to_index() as i32).abs() == 2 {
+        score += 80;
+        reasons.push("castles for king safety".into());
+    }
+
+    // Attack on f7/f2
+    if to == Square::F7 || to == Square::F2 {
+        score += 35;
+        reasons.push("targets weak f-pawn".into());
+    }
+
+    // Pawn push in opening
+    if piece == Piece::Pawn && ((is_white && to.get_rank().to_index() >= 3) || (!is_white && to.get_rank().to_index() <= 4)) {
+        score += 15;
+        reasons.push("advances pawn".into());
+    }
+
+    let reason = if reasons.is_empty() {
+        "improves position".to_string()
+    } else {
+        reasons.join(", ")
+    };
+
+    (score, reason)
+}
+
+fn find_best_move(board: &Board) -> Option<(ChessMove, String)> {
+    let mut best: Option<(ChessMove, i32, String)> = None;
+    for mv in MoveGen::new_legal(board) {
+        let (score, reason) = score_move(board, mv);
+        if best.as_ref().map_or(true, |(_, s, _)| score > *s) {
+            best = Some((mv, score, reason));
+        }
+    }
+    best.map(|(mv, _, r)| (mv, r))
+}
+
 fn update_status(state: &mut GameState) {
     let turn = if state.board.side_to_move() == ChessColor::White { "White" } else { "Black" };
     state.status_text = match state.board.status() {
@@ -119,6 +203,14 @@ fn draw_board_and_pieces(state: &GameState, w: &Window) {
             let y = origin_y + rank * sq_size;
             draw::draw_rect_fill(x, y, sq_size, sq_size, color);
         }
+    }
+
+    // Suggested move highlight (gold)
+    if let Some((from, to)) = state.suggested {
+        let (x1, y1) = square_to_pixel(from, origin_x, origin_y, sq_size);
+        let (x2, y2) = square_to_pixel(to, origin_x, origin_y, sq_size);
+        draw::draw_rect_fill(x1 + 4, y1 + 4, sq_size - 8, sq_size - 8, Color::from_rgb(220, 180, 40));
+        draw::draw_rect_fill(x2 + 4, y2 + 4, sq_size - 8, sq_size - 8, Color::from_rgb(220, 180, 40));
     }
 
     if let Some(sel) = state.selected {
@@ -170,7 +262,7 @@ fn main() {
     let mut status = Frame::new(160, 2, 520, 18, "White to move");
     status.set_label_size(12); status.set_label_color(Color::White);
 
-    let mut tip = Frame::new(160, 20, 1100, 16, "Strategies | Traps (GM tips) | Load Moves. Next Move to step.");
+    let mut tip = Frame::new(160, 20, 1100, 16, "Strategies | Traps | Best Move | Load. Next Move steps the line.");
     tip.set_label_size(11); tip.set_label_color(Color::Yellow);
 
     let mut theme_btn = Button::new(6, 1, 140, 18, "Theme: Military");
@@ -179,10 +271,13 @@ fn main() {
     let mut next_btn = Button::new(6, 20, 85, 18, "Next Move");
     next_btn.set_label_size(10);
 
-    let mut reset_btn = Button::new(95, 20, 65, 18, "Reset");
+    let mut best_btn = Button::new(95, 20, 90, 18, "Best Move");
+    best_btn.set_label_size(10);
+
+    let mut reset_btn = Button::new(190, 20, 65, 18, "Reset");
     reset_btn.set_label_size(10);
 
-    let mut load_btn = Button::new(164, 20, 95, 18, "Load Moves");
+    let mut load_btn = Button::new(260, 20, 95, 18, "Load Moves");
     load_btn.set_label_size(10);
 
     let mut strat_btns = Vec::new();
@@ -201,7 +296,7 @@ fn main() {
         trap_btns.push(b);
     }
 
-    let mut gl_wind = Window::new(6, 100, WIDTH - 12, HEIGHT - 106, "");
+    let mut board_win = Window::new(6, 100, WIDTH - 12, HEIGHT - 106, "");
 
     let state = Rc::new(RefCell::new(GameState {
         board: Board::default(),
@@ -213,25 +308,27 @@ fn main() {
         tip_text: "".into(),
         teaching_moves: Vec::new(),
         teaching_index: 0,
+        suggested: None,
+        suggestion_text: String::new(),
     }));
 
     let state_draw = state.clone();
-    gl_wind.draw(move |w| draw_board_and_pieces(&state_draw.borrow(), w));
+    board_win.draw(move |w| draw_board_and_pieces(&state_draw.borrow(), w));
 
     let state_anim = state.clone();
-    let mut gl_anim = gl_wind.clone();
+    let mut board_anim = board_win.clone();
     app::add_timeout3(0.03, move |h| {
         let mut s = state_anim.borrow_mut();
         if let Some(a) = &s.attack {
             if a.start.elapsed() > Duration::from_millis(700) { s.attack = None; }
-            gl_anim.redraw();
+            board_anim.redraw();
         }
         app::repeat_timeout3(0.03, h);
     });
 
     let state_click = state.clone();
     let mut status_c = status.clone();
-    gl_wind.handle(move |w, ev| {
+    board_win.handle(move |w, ev| {
         if ev == Event::Push {
             let (mx, my) = app::event_coords();
             let ww = w.w();
@@ -243,6 +340,7 @@ fn main() {
             let origin_y = (wh - board_size) / 2;
             if let Some(sq) = pixel_to_square(mx, my, origin_x, origin_y, sq_size) {
                 let mut s = state_click.borrow_mut();
+                s.suggested = None;
                 if let Some(sel) = s.selected {
                     if s.legal_moves.contains(&sq) {
                         let mv = ChessMove::new(sel, sq, None);
@@ -267,20 +365,21 @@ fn main() {
     });
 
     let state_theme = state.clone();
-    let mut gl_theme = gl_wind.clone();
+    let mut board_theme = board_win.clone();
     theme_btn.set_callback(move |b| {
         let mut s = state_theme.borrow_mut();
         s.theme = if s.theme == Theme::Military { Theme::Robots } else { Theme::Military };
         b.set_label(if s.theme == Theme::Military { "Theme: Military" } else { "Theme: Robots" });
-        gl_theme.redraw();
+        board_theme.redraw();
     });
 
     let state_next = state.clone();
     let mut tip_next = tip.clone();
     let mut status_next = status.clone();
-    let mut gl_next = gl_wind.clone();
+    let mut board_next = board_win.clone();
     next_btn.set_callback(move |_| {
         let mut s = state_next.borrow_mut();
+        s.suggested = None;
         if s.teaching_index < s.teaching_moves.len() {
             let uci = s.teaching_moves[s.teaching_index].clone();
             if let Some(mv) = apply_one_move(&mut s.board, &uci) {
@@ -295,14 +394,29 @@ fn main() {
                 status_next.set_label(&s.status_text);
                 tip_next.set_label(&format!("Step {}/{} — {}", s.teaching_index, s.teaching_moves.len(), s.tip_text));
             }
-            gl_next.redraw();
+            board_next.redraw();
         }
+    });
+
+    let state_best = state.clone();
+    let mut tip_best = tip.clone();
+    let mut board_best = board_win.clone();
+    best_btn.set_callback(move |_| {
+        let mut s = state_best.borrow_mut();
+        if let Some((mv, reason)) = find_best_move(&s.board) {
+            s.suggested = Some((mv.get_source(), mv.get_dest()));
+            s.suggestion_text = format!("Best: {}{} — {}", mv.get_source().to_string(), mv.get_dest().to_string(), reason);
+            tip_best.set_label(&s.suggestion_text);
+        } else {
+            tip_best.set_label("No legal moves.");
+        }
+        board_best.redraw();
     });
 
     let state_reset = state.clone();
     let mut tip_reset = tip.clone();
     let mut status_reset = status.clone();
-    let mut gl_reset = gl_wind.clone();
+    let mut board_reset = board_win.clone();
     reset_btn.set_callback(move |_| {
         let mut s = state_reset.borrow_mut();
         s.board = Board::default();
@@ -311,16 +425,17 @@ fn main() {
         s.selected = None;
         s.legal_moves.clear();
         s.attack = None;
+        s.suggested = None;
         update_status(&mut s);
         status_reset.set_label(&s.status_text);
-        tip_reset.set_label("Board reset. Choose a strategy or trap.");
-        gl_reset.redraw();
+        tip_reset.set_label("Board reset. Choose a strategy, trap, or Best Move.");
+        board_reset.redraw();
     });
 
     let state_load = state.clone();
     let mut tip_load = tip.clone();
     let mut status_load = status.clone();
-    let mut gl_load = gl_wind.clone();
+    let mut board_load = board_win.clone();
     load_btn.set_callback(move |_| {
         let mut input = Input::new(200, 200, 420, 28, "Paste UCI moves:");
         input.set_value("e2e4 e7e5 g1f3 b8c6");
@@ -334,7 +449,7 @@ fn main() {
         let state_l = state_load.clone();
         let mut tip_l = tip_load.clone();
         let mut status_l = status_load.clone();
-        let mut gl_l = gl_load.clone();
+        let mut board_l = board_load.clone();
         ok.set_callback(move |_| {
             let text = input.value();
             let moves = load_uci_moves(&text);
@@ -345,11 +460,12 @@ fn main() {
             s.selected = None;
             s.legal_moves.clear();
             s.attack = None;
+            s.suggested = None;
             s.tip_text = "Custom line loaded".into();
             update_status(&mut s);
             status_l.set_label(&s.status_text);
-            tip_l.set_label(&format!("Loaded {} moves. Press Next Move.", s.teaching_moves.len()));
-            gl_l.redraw();
+            tip_l.set_label(&format!("Loaded {} moves. Press Next Move or Best Move.", s.teaching_moves.len()));
+            board_l.redraw();
         });
     });
 
@@ -357,7 +473,7 @@ fn main() {
         let state_s = state.clone();
         let mut tip_s = tip.clone();
         let mut status_s = status.clone();
-        let mut gl_s = gl_wind.clone();
+        let mut board_s = board_win.clone();
         let moves_str = STRATEGIES[i].1.to_string();
         let tip = STRATEGIES[i].2.to_string();
         let name = STRATEGIES[i].0.to_string();
@@ -369,11 +485,12 @@ fn main() {
             s.selected = None;
             s.legal_moves.clear();
             s.attack = None;
+            s.suggested = None;
             s.tip_text = tip.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
             tip_s.set_label(&format!("{} — {}", name, tip));
-            gl_s.redraw();
+            board_s.redraw();
         });
     }
 
@@ -381,7 +498,7 @@ fn main() {
         let state_s = state.clone();
         let mut tip_s = tip.clone();
         let mut status_s = status.clone();
-        let mut gl_s = gl_wind.clone();
+        let mut board_s = board_win.clone();
         let moves_str = TRAPS[i].1.to_string();
         let tip = TRAPS[i].2.to_string();
         let name = TRAPS[i].0.to_string();
@@ -393,16 +510,17 @@ fn main() {
             s.selected = None;
             s.legal_moves.clear();
             s.attack = None;
+            s.suggested = None;
             s.tip_text = tip.clone();
             update_status(&mut s);
             status_s.set_label(&s.status_text);
             tip_s.set_label(&format!("TRAP: {} — {}", name, tip));
-            gl_s.redraw();
+            board_s.redraw();
         });
     }
 
     wind.end();
     wind.show();
-    gl_wind.show();
+    board_win.show();
     app.run().unwrap();
 }
